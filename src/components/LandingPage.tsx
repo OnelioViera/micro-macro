@@ -37,26 +37,130 @@ interface Job {
   tasks: Task[];
 }
 
+interface DatabaseTask {
+  _id?: string;
+  id?: number;
+  employee?: string;
+  task?: string;
+  department?: string;
+  priority?: "High" | "Medium" | "Low";
+  status?: "Not Started" | "In Progress" | "Completed";
+  deadline?: string;
+  hoursEstimated?: number;
+  hoursActual?: number;
+  notes?: string;
+}
+
+interface DatabaseProject {
+  _id: string;
+  title: string;
+  description: string;
+  createdAt: string;
+  tasks?: DatabaseTask[];
+}
+
 const LandingPage = () => {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const isInitialized = useRef(false);
   const isUpdatingInternally = useRef(false);
 
-  // Load jobs from localStorage
+  // Load jobs from database
   useEffect(() => {
-    const loadJobs = () => {
-      const savedJobs = localStorage.getItem("micro-macro-jobs");
-      if (savedJobs) {
-        setJobs(JSON.parse(savedJobs));
-      } else {
-        setJobs([]);
+    const loadJobs = async () => {
+      try {
+        // First try to fetch user-specific projects with tasks (for authenticated users)
+        let response = await fetch("/api/projects?includeTasks=true");
+
+        if (response.ok) {
+          const data = await response.json();
+          const projects = data.projects || [];
+
+          // Convert database projects to landing page format
+          const formattedJobs = projects.map((project: DatabaseProject) => ({
+            id: project._id,
+            title: project.title,
+            description: project.description,
+            createdAt: project.createdAt,
+            tasks: (project.tasks || []).map(
+              (task: DatabaseTask, index: number) => ({
+                id: task._id || task.id || index,
+                employee: task.employee || "",
+                task: task.task || "",
+                department: task.department || "General",
+                priority: task.priority || "Medium",
+                status: task.status || "Not Started",
+                deadline: task.deadline || "",
+                hoursEstimated: task.hoursEstimated || 0,
+                hoursActual: task.hoursActual || 0,
+                notes: task.notes || "",
+              })
+            ),
+          }));
+
+          setJobs(formattedJobs);
+        } else {
+          // If user-specific fails, try public projects endpoint
+          response = await fetch("/api/projects");
+          if (response.ok) {
+            const data = await response.json();
+            const projects = data.projects || [];
+
+            // Convert database projects to landing page format
+            const formattedJobs = projects.map((project: DatabaseProject) => ({
+              id: project._id,
+              title: project.title,
+              description: project.description,
+              createdAt: project.createdAt,
+              tasks: (project.tasks || []).map(
+                (task: DatabaseTask, index: number) => ({
+                  id: task._id || task.id || index,
+                  employee: task.employee || "",
+                  task: task.task || "",
+                  department: task.department || "General",
+                  priority: task.priority || "Medium",
+                  status: task.status || "Not Started",
+                  deadline: task.deadline || "",
+                  hoursEstimated: task.hoursEstimated || 0,
+                  hoursActual: task.hoursActual || 0,
+                  notes: task.notes || "",
+                })
+              ),
+            }));
+
+            setJobs(formattedJobs);
+          } else {
+            // Fallback to localStorage if API fails (user not authenticated)
+            const savedJobs = localStorage.getItem("micro-macro-jobs");
+            if (savedJobs) {
+              setJobs(JSON.parse(savedJobs));
+            } else {
+              setJobs([]);
+            }
+          }
+        }
+      } catch {
+        // Fallback to localStorage if API fails
+        const savedJobs = localStorage.getItem("micro-macro-jobs");
+        if (savedJobs) {
+          setJobs(JSON.parse(savedJobs));
+        } else {
+          setJobs([]);
+        }
+      } finally {
+        setIsLoading(false);
       }
     };
 
     // Load jobs initially
     loadJobs();
-    setIsLoading(false);
+
+    // Also reload when the window regains focus (user comes back to tab)
+    const handleFocus = () => {
+      if (isInitialized.current) {
+        loadJobs();
+      }
+    };
 
     // Listen for storage changes (when other components update localStorage)
     const handleStorageChange = (e: StorageEvent) => {
@@ -72,16 +176,27 @@ const LandingPage = () => {
       }
     };
 
+    // Listen for project creation events from dashboard
+    const handleProjectCreated = () => {
+      if (isInitialized.current && !isUpdatingInternally.current) {
+        loadJobs();
+      }
+    };
+
     // Set up event listeners after a small delay to avoid initial load conflicts
     setTimeout(() => {
       isInitialized.current = true;
       window.addEventListener("storage", handleStorageChange);
       window.addEventListener("jobsUpdated", handleJobsUpdate);
+      window.addEventListener("projectCreated", handleProjectCreated);
+      window.addEventListener("focus", handleFocus);
     }, 100);
 
     return () => {
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("jobsUpdated", handleJobsUpdate);
+      window.removeEventListener("projectCreated", handleProjectCreated);
+      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 
@@ -320,9 +435,9 @@ const LandingPage = () => {
                             Recent Tasks:
                           </h4>
                           <div className="space-y-1">
-                            {job.tasks.slice(0, 2).map((task) => (
+                            {job.tasks.slice(0, 2).map((task, index) => (
                               <div
-                                key={task.id}
+                                key={task.id || `${job.id}-task-${index}`}
                                 className="flex items-center justify-between text-xs"
                               >
                                 <span className="truncate flex-1 mr-2">

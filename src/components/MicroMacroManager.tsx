@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
+import {
+  projectApi,
+  taskApi,
+  type Project,
+  type Task as DBTask,
+} from "@/lib/api";
 import {
   Plus,
   Trash2,
@@ -15,6 +21,7 @@ import {
   Check,
   Briefcase,
   ChevronDown,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,8 +47,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-interface Task {
-  id: number;
+// Legacy interface for compatibility with existing UI
+interface UITask {
+  id: string; // Changed from number to string to match DB
   employee: string;
   task: string;
   department: string;
@@ -53,13 +61,10 @@ interface Task {
   notes: string;
 }
 
-interface Job {
-  id: string;
-  title: string;
-  description: string;
-  createdAt: string;
-  tasks: Task[];
-}
+// Using the database Project type, but aliasing Job for existing code compatibility
+type Job = Omit<Project, "tasks"> & {
+  tasks: UITask[];
+};
 
 const MicroMacroManager = () => {
   const [activeTab, setActiveTab] = useState("micro");
@@ -72,142 +77,115 @@ const MicroMacroManager = () => {
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [editingJobTitle, setEditingJobTitle] = useState("");
   const [editingJobDescription, setEditingJobDescription] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const isInitialized = useRef(false);
-  const isUpdatingInternally = useRef(false);
+  const [isLoadingJobs, setIsLoadingJobs] = useState(true);
+  const [isCreatingJob, setIsCreatingJob] = useState(false);
 
   // Get current job and its tasks
-  const currentJob = jobs.find((job) => job.id === currentJobId);
-  const tasks = currentJob?.tasks || [];
+  const currentJob = jobs.find((job) => job._id === currentJobId);
+  const tasks: UITask[] = currentJob?.tasks || [];
 
-  // Initialize jobs from localStorage on component mount
+  // Convert DB task to UI task format
+  const convertDBTaskToUITask = (dbTask: DBTask): UITask => {
+    return {
+      id: dbTask._id,
+      employee: dbTask.employee,
+      task: dbTask.task,
+      department: "General", // Default department since it's not in DB
+      priority:
+        dbTask.priority === "high"
+          ? "High"
+          : dbTask.priority === "medium"
+            ? "Medium"
+            : "Low",
+      status:
+        dbTask.status === "completed"
+          ? "Completed"
+          : dbTask.status === "in-progress"
+            ? "In Progress"
+            : "Not Started",
+      deadline: new Date().toISOString().split("T")[0], // Default deadline
+      hoursEstimated: 0, // Default values for fields not in DB
+      hoursActual: 0,
+      notes: dbTask.notes,
+    };
+  };
+
+  // Convert UI task to DB task format
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const convertUITaskToDBTask = (
+    uiTask: Partial<UITask>,
+    projectId: string
+  ): Partial<DBTask> => {
+    return {
+      projectId,
+      employee: uiTask.employee || "",
+      task: uiTask.task || "",
+      priority:
+        uiTask.priority === "High"
+          ? "high"
+          : uiTask.priority === "Medium"
+            ? "medium"
+            : "low",
+      status:
+        uiTask.status === "Completed"
+          ? "completed"
+          : uiTask.status === "In Progress"
+            ? "in-progress"
+            : "pending",
+      notes: uiTask.notes || "",
+    };
+  };
+
+  // Initialize jobs from database on component mount
   useEffect(() => {
-    let isInitialLoad = true;
+    const loadJobs = async () => {
+      setIsLoadingJobs(true);
+      try {
+        // Use optimized API that gets all projects with tasks in one call
+        const projects = await projectApi.getAllWithTasks();
 
-    const loadJobs = () => {
-      const savedJobs = localStorage.getItem("micro-macro-jobs");
-      const savedCurrentJobId = localStorage.getItem("micro-macro-current-job");
+        // Convert to UI format
+        const jobsWithTasks = projects.map((project) => ({
+          ...project,
+          tasks: project.tasks?.map(convertDBTaskToUITask) || [],
+        }));
 
-      if (savedJobs) {
-        const parsedJobs = JSON.parse(savedJobs);
-        setJobs(parsedJobs);
+        setJobs(jobsWithTasks as Job[]);
 
+        // Set current job (first job or from localStorage for backward compatibility)
+        const savedCurrentJobId = localStorage.getItem(
+          "micro-macro-current-job"
+        );
         if (
           savedCurrentJobId &&
-          parsedJobs.find((job: Job) => job.id === savedCurrentJobId)
+          jobsWithTasks.find((job) => job._id === savedCurrentJobId)
         ) {
           setCurrentJobId(savedCurrentJobId);
-        } else if (parsedJobs.length > 0) {
-          setCurrentJobId(parsedJobs[0].id);
-        } else {
-          setCurrentJobId(null);
+        } else if (jobsWithTasks.length > 0) {
+          setCurrentJobId(jobsWithTasks[0]._id);
         }
-      } else if (isInitialLoad) {
-        // Only create default job on initial load
-        const defaultJob: Job = {
-          id: "default-job-1",
-          title: "Sample Project",
-          description: "A sample project to get you started",
-          createdAt: new Date().toISOString(),
-          tasks: [
-            {
-              id: 1,
-              employee: "John Doe",
-              task: "Complete Q4 report",
-              department: "Finance",
-              priority: "High",
-              status: "In Progress",
-              deadline: "2025-09-20",
-              hoursEstimated: 8,
-              hoursActual: 6,
-              notes: "Making good progress",
-            },
-            {
-              id: 2,
-              employee: "Jane Smith",
-              task: "Review marketing campaign",
-              department: "Marketing",
-              priority: "Medium",
-              status: "Completed",
-              deadline: "2025-09-15",
-              hoursEstimated: 4,
-              hoursActual: 5,
-              notes: "Delivered ahead of schedule",
-            },
-          ],
-        };
-        setJobs([defaultJob]);
-        setCurrentJobId(defaultJob.id);
-      } else {
-        // External update resulted in no jobs
+      } catch (error) {
+        console.error("Error loading jobs:", error);
+        toast.error("Failed to load projects");
         setJobs([]);
         setCurrentJobId(null);
+      } finally {
+        setIsLoadingJobs(false);
       }
     };
 
     // Load jobs initially
     loadJobs();
-    isInitialLoad = false;
-    setIsLoading(false);
-
-    // Listen for storage changes (when other components update localStorage)
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === "micro-macro-jobs") {
-        loadJobs();
-      }
-    };
-
-    // Listen for custom events (for same-tab updates)
-    const handleJobsUpdate = () => {
-      if (isInitialized.current && !isUpdatingInternally.current) {
-        loadJobs();
-      }
-    };
-
-    // Set up event listeners after a small delay to avoid initial load conflicts
-    setTimeout(() => {
-      isInitialized.current = true;
-      window.addEventListener("storage", handleStorageChange);
-      window.addEventListener("jobsUpdated", handleJobsUpdate);
-    }, 100);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("jobsUpdated", handleJobsUpdate);
-    };
   }, []);
 
-  // Save jobs to localStorage whenever jobs change
-  useEffect(() => {
-    // Don't save or dispatch events during initial load
-    if (isLoading) return;
-
-    // Set flag to prevent our own event listener from responding
-    isUpdatingInternally.current = true;
-
-    if (jobs.length > 0) {
-      localStorage.setItem("micro-macro-jobs", JSON.stringify(jobs));
-    } else {
-      localStorage.removeItem("micro-macro-jobs");
-    }
-
-    // Dispatch custom event to notify other components of changes
-    window.dispatchEvent(new CustomEvent("jobsUpdated"));
-
-    // Reset flag after a small delay
-    setTimeout(() => {
-      isUpdatingInternally.current = false;
-    }, 50);
-  }, [jobs, isLoading]);
-
-  // Save current job ID to localStorage
+  // Save current job ID to localStorage (for backward compatibility)
   useEffect(() => {
     if (currentJobId) {
       localStorage.setItem("micro-macro-current-job", currentJobId);
     }
   }, [currentJobId]);
 
-  const [newTask, setNewTask] = useState<Omit<Task, "id">>({
+  const [newTask, setNewTask] = useState<Omit<UITask, "id">>({
     employee: "",
     task: "",
     department: "",
@@ -219,30 +197,43 @@ const MicroMacroManager = () => {
     notes: "",
   });
 
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editingTask, setEditingTask] = useState<Task>({} as Task);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTask, setEditingTask] = useState<UITask>({} as UITask);
 
   // Job management functions
-  const createJob = () => {
+  const createJob = async () => {
     if (newJobTitle.trim()) {
-      const newJob: Job = {
-        id: `job-${Date.now()}`,
-        title: newJobTitle.trim(),
-        description: newJobDescription.trim(),
-        createdAt: new Date().toISOString(),
-        tasks: [],
-      };
+      setIsCreatingJob(true);
+      try {
+        const newProject = await projectApi.create({
+          title: newJobTitle.trim(),
+          description: newJobDescription.trim(),
+        });
 
-      setJobs((prev) => [...prev, newJob]);
-      setCurrentJobId(newJob.id);
-      setNewJobTitle("");
-      setNewJobDescription("");
-      setShowJobForm(false);
+        const newJob: Job = {
+          ...newProject,
+          tasks: [],
+        };
 
-      // Show success toast
-      toast.success("Project created", {
-        description: `"${newJob.title}" has been created successfully.`,
-      });
+        setJobs((prev) => [...prev, newJob]);
+        setCurrentJobId(newProject._id);
+        setNewJobTitle("");
+        setNewJobDescription("");
+        setShowJobForm(false);
+
+        // Show success toast
+        toast.success("Project created", {
+          description: `"${newJob.title}" has been created successfully.`,
+        });
+
+        // Notify other components (like landing page) about the new project
+        window.dispatchEvent(new CustomEvent("projectCreated"));
+      } catch (error) {
+        console.error("Error creating project:", error);
+        toast.error("Failed to create project");
+      } finally {
+        setIsCreatingJob(false);
+      }
     }
   };
 
@@ -251,42 +242,52 @@ const MicroMacroManager = () => {
     setShowJobSelector(false);
   };
 
-  const updateJobTasks = (updatedTasks: Task[]) => {
+  const updateJobTasks = (updatedTasks: UITask[]) => {
     setJobs((prev) =>
       prev.map((job) =>
-        job.id === currentJobId ? { ...job, tasks: updatedTasks } : job
+        job._id === currentJobId ? { ...job, tasks: updatedTasks } : job
       )
     );
   };
 
   // Edit and delete job functions
   const startEditingJob = (job: Job) => {
-    setEditingJobId(job.id);
+    setEditingJobId(job._id);
     setEditingJobTitle(job.title);
     setEditingJobDescription(job.description);
   };
 
-  const saveJobEdit = () => {
+  const saveJobEdit = async () => {
     if (editingJobTitle.trim() && editingJobId) {
-      setJobs((prev) =>
-        prev.map((job) =>
-          job.id === editingJobId
-            ? {
-                ...job,
-                title: editingJobTitle.trim(),
-                description: editingJobDescription.trim(),
-              }
-            : job
-        )
-      );
-      setEditingJobId(null);
-      setEditingJobTitle("");
-      setEditingJobDescription("");
+      try {
+        await projectApi.update(editingJobId, {
+          title: editingJobTitle.trim(),
+          description: editingJobDescription.trim(),
+        });
 
-      // Show success toast
-      toast.success("Project updated", {
-        description: "Project details have been saved successfully.",
-      });
+        setJobs((prev) =>
+          prev.map((job) =>
+            job._id === editingJobId
+              ? {
+                  ...job,
+                  title: editingJobTitle.trim(),
+                  description: editingJobDescription.trim(),
+                }
+              : job
+          )
+        );
+        setEditingJobId(null);
+        setEditingJobTitle("");
+        setEditingJobDescription("");
+
+        // Show success toast
+        toast.success("Project updated", {
+          description: "Project details have been saved successfully.",
+        });
+      } catch (error) {
+        console.error("Error updating project:", error);
+        toast.error("Failed to update project");
+      }
     }
   };
 
@@ -296,50 +297,53 @@ const MicroMacroManager = () => {
     setEditingJobDescription("");
   };
 
-  const deleteJob = (jobId: string) => {
-    const jobToDelete = jobs.find((job) => job.id === jobId);
-    setJobs((prev) => prev.filter((job) => job.id !== jobId));
+  const deleteJob = async (jobId: string) => {
+    const jobToDelete = jobs.find((job) => job._id === jobId);
 
-    // If we're deleting the current job, switch to another job or clear selection
-    if (jobId === currentJobId) {
-      const remainingJobs = jobs.filter((job) => job.id !== jobId);
-      if (remainingJobs.length > 0) {
-        setCurrentJobId(remainingJobs[0].id);
-      } else {
-        setCurrentJobId(null);
+    try {
+      await projectApi.delete(jobId);
+
+      setJobs((prev) => prev.filter((job) => job._id !== jobId));
+
+      // If we're deleting the current job, switch to another job or clear selection
+      if (jobId === currentJobId) {
+        const remainingJobs = jobs.filter((job) => job._id !== jobId);
+        if (remainingJobs.length > 0) {
+          setCurrentJobId(remainingJobs[0]._id);
+        } else {
+          setCurrentJobId(null);
+        }
       }
-    }
 
-    // Show success toast
-    toast.success("Project deleted", {
-      description: `"${jobToDelete?.title}" has been permanently deleted.`,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          // Restore the deleted job
-          if (jobToDelete) {
-            setJobs((prev) => [...prev, jobToDelete]);
-            setCurrentJobId(jobToDelete.id);
-            toast.success("Project restored");
-          }
-        },
-      },
-    });
+      // Show success toast
+      toast.success("Project deleted", {
+        description: `"${jobToDelete?.title}" has been permanently deleted.`,
+      });
+    } catch (error) {
+      console.error("Error deleting project:", error);
+      toast.error("Failed to delete project");
+    }
   };
 
   // Macro calculations
   const macroMetrics = {
     totalTasks: tasks.length,
-    completedTasks: tasks.filter((t) => t.status === "Completed").length,
-    inProgressTasks: tasks.filter((t) => t.status === "In Progress").length,
-    highPriorityTasks: tasks.filter((t) => t.priority === "High").length,
+    completedTasks: tasks.filter((t: UITask) => t.status === "Completed")
+      .length,
+    inProgressTasks: tasks.filter((t: UITask) => t.status === "In Progress")
+      .length,
+    highPriorityTasks: tasks.filter((t: UITask) => t.priority === "High")
+      .length,
     totalEstimatedHours: tasks.reduce(
-      (sum, t) => sum + Number(t.hoursEstimated),
+      (sum: number, t: UITask) => sum + Number(t.hoursEstimated),
       0
     ),
-    totalActualHours: tasks.reduce((sum, t) => sum + Number(t.hoursActual), 0),
+    totalActualHours: tasks.reduce(
+      (sum: number, t: UITask) => sum + Number(t.hoursActual),
+      0
+    ),
     departmentBreakdown: tasks.reduce(
-      (acc, task) => {
+      (acc: Record<string, number>, task: UITask) => {
         acc[task.department] = (acc[task.department] || 0) + 1;
         return acc;
       },
@@ -348,94 +352,164 @@ const MicroMacroManager = () => {
     completionRate:
       tasks.length > 0
         ? Math.round(
-            (tasks.filter((t) => t.status === "Completed").length /
+            (tasks.filter((t: UITask) => t.status === "Completed").length /
               tasks.length) *
               100
           )
         : 0,
   };
 
-  const addTask = () => {
+  const addTask = async () => {
     if (newTask.employee && newTask.task && currentJobId) {
-      const taskToAdd = { ...newTask, id: Date.now() };
-      const updatedTasks = [...tasks, taskToAdd];
-      updateJobTasks(updatedTasks);
-      setNewTask({
-        employee: "",
-        task: "",
-        department: "",
-        priority: "Medium",
-        status: "Not Started",
-        deadline: "",
-        hoursEstimated: 0,
-        hoursActual: 0,
-        notes: "",
-      });
+      try {
+        const createdTask = await taskApi.create({
+          projectId: currentJobId,
+          employee: newTask.employee,
+          task: newTask.task,
+          priority:
+            newTask.priority === "High"
+              ? "high"
+              : newTask.priority === "Medium"
+                ? "medium"
+                : "low",
+          status:
+            newTask.status === "Completed"
+              ? "completed"
+              : newTask.status === "In Progress"
+                ? "in-progress"
+                : "pending",
+          notes: newTask.notes,
+        });
+        const taskToAdd = convertDBTaskToUITask(createdTask);
 
-      // Show success toast
-      toast.success("Task added", {
-        description: `"${taskToAdd.task}" has been added to the project.`,
-      });
+        const updatedTasks = [...tasks, taskToAdd];
+        updateJobTasks(updatedTasks);
+        setNewTask({
+          employee: "",
+          task: "",
+          department: "",
+          priority: "Medium",
+          status: "Not Started",
+          deadline: "",
+          hoursEstimated: 0,
+          hoursActual: 0,
+          notes: "",
+        });
+
+        // Show success toast
+        toast.success("Task added", {
+          description: `"${taskToAdd.task}" has been added to the project.`,
+        });
+      } catch (error) {
+        console.error("Error creating task:", error);
+        toast.error("Failed to create task");
+      }
     }
   };
 
-  const deleteTask = (id: number) => {
-    const taskToDelete = tasks.find((task) => task.id === id);
-    const updatedTasks = tasks.filter((task) => task.id !== id);
-    updateJobTasks(updatedTasks);
+  const deleteTask = async (id: string) => {
+    const taskToDelete = tasks.find((task: UITask) => task.id === id);
 
-    // Show success toast
-    toast.success("Task deleted", {
-      description: `"${taskToDelete?.task}" has been removed from the project.`,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          // Restore the deleted task
-          if (taskToDelete) {
-            const restoredTasks = [...updatedTasks, taskToDelete].sort(
-              (a, b) => a.id - b.id
-            );
-            updateJobTasks(restoredTasks);
-            toast.success("Task restored");
-          }
-        },
-      },
-    });
+    try {
+      await taskApi.delete(id);
+      const updatedTasks = tasks.filter((task: UITask) => task.id !== id);
+      updateJobTasks(updatedTasks);
+
+      // Show success toast
+      toast.success("Task deleted", {
+        description: `"${taskToDelete?.task}" has been removed from the project.`,
+      });
+    } catch (error) {
+      console.error("Error deleting task:", error);
+      toast.error("Failed to delete task");
+    }
   };
 
-  const startEditing = (task: Task) => {
+  const startEditing = (task: UITask) => {
     setEditingId(task.id);
     setEditingTask({ ...task });
   };
 
-  const saveEdit = () => {
-    const updatedTasks = tasks.map((task) =>
-      task.id === editingId ? editingTask : task
-    );
-    updateJobTasks(updatedTasks);
-    setEditingId(null);
-    setEditingTask({} as Task);
+  const saveEdit = async () => {
+    if (editingId && currentJobId) {
+      try {
+        await taskApi.update(editingId, {
+          employee: editingTask.employee,
+          task: editingTask.task,
+          priority:
+            editingTask.priority === "High"
+              ? "high"
+              : editingTask.priority === "Medium"
+                ? "medium"
+                : "low",
+          status:
+            editingTask.status === "Completed"
+              ? "completed"
+              : editingTask.status === "In Progress"
+                ? "in-progress"
+                : "pending",
+          notes: editingTask.notes,
+        });
 
-    // Show success toast
-    toast.success("Task updated", {
-      description: "Task details have been saved successfully.",
-    });
+        const updatedTasks = tasks.map((task: UITask) =>
+          task.id === editingId ? editingTask : task
+        );
+        updateJobTasks(updatedTasks);
+        setEditingId(null);
+        setEditingTask({} as UITask);
+
+        // Show success toast
+        toast.success("Task updated", {
+          description: "Task details have been saved successfully.",
+        });
+      } catch (error) {
+        console.error("Error updating task:", error);
+        toast.error("Failed to update task");
+      }
+    }
   };
 
   const cancelEdit = () => {
     setEditingId(null);
-    setEditingTask({} as Task);
+    setEditingTask({} as UITask);
   };
 
-  const updateTask = (
-    id: number,
-    field: keyof Task,
+  const updateTask = async (
+    id: string,
+    field: keyof UITask,
     value: string | number
   ) => {
-    const updatedTasks = tasks.map((task) =>
-      task.id === id ? { ...task, [field]: value } : task
-    );
-    updateJobTasks(updatedTasks);
+    try {
+      const task = tasks.find((t: UITask) => t.id === id);
+      if (task && currentJobId) {
+        const updatedTask = { ...task, [field]: value };
+        await taskApi.update(id, {
+          employee: updatedTask.employee,
+          task: updatedTask.task,
+          priority:
+            updatedTask.priority === "High"
+              ? "high"
+              : updatedTask.priority === "Medium"
+                ? "medium"
+                : "low",
+          status:
+            updatedTask.status === "Completed"
+              ? "completed"
+              : updatedTask.status === "In Progress"
+                ? "in-progress"
+                : "pending",
+          notes: updatedTask.notes,
+        });
+
+        const updatedTasks = tasks.map((task: UITask) =>
+          task.id === id ? { ...task, [field]: value } : task
+        );
+        updateJobTasks(updatedTasks);
+      }
+    } catch (error) {
+      console.error("Error updating task:", error);
+      toast.error("Failed to update task");
+    }
   };
 
   const getPriorityColor = (priority: string) => {
@@ -450,6 +524,30 @@ const MicroMacroManager = () => {
         return "default";
     }
   };
+
+  // Show loading spinner while jobs are loading
+  if (isLoadingJobs) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6">
+        <div className="max-w-7xl mx-auto">
+          <h1 className="text-3xl font-bold text-gray-800 mb-8">
+            Management Dashboard
+          </h1>
+          <div className="flex items-center justify-center py-16">
+            <div className="text-center">
+              <Loader2 className="w-12 h-12 animate-spin text-blue-600 mx-auto mb-4" />
+              <h2 className="text-xl font-semibold text-gray-700 mb-2">
+                Loading Projects...
+              </h2>
+              <p className="text-gray-500">
+                Please wait while we fetch your projects and tasks
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
@@ -546,7 +644,7 @@ const MicroMacroManager = () => {
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
                           <AlertDialogAction
-                            onClick={() => deleteJob(currentJob.id)}
+                            onClick={() => deleteJob(currentJob._id)}
                             className="bg-red-600 hover:bg-red-700"
                           >
                             Delete Project
@@ -573,15 +671,15 @@ const MicroMacroManager = () => {
                         <div className="py-1">
                           {jobs.map((job) => (
                             <div
-                              key={job.id}
+                              key={job._id}
                               className={`flex items-center justify-between px-4 py-2 text-sm hover:bg-gray-100 ${
-                                job.id === currentJobId
+                                job._id === currentJobId
                                   ? "bg-blue-50 text-blue-600"
                                   : "text-gray-700"
                               }`}
                             >
                               <button
-                                onClick={() => switchJob(job.id)}
+                                onClick={() => switchJob(job._id)}
                                 className="flex-1 text-left"
                               >
                                 <div className="font-medium">{job.title}</div>
@@ -631,7 +729,7 @@ const MicroMacroManager = () => {
                                       </AlertDialogCancel>
                                       <AlertDialogAction
                                         onClick={() => {
-                                          deleteJob(job.id);
+                                          deleteJob(job._id);
                                           setShowJobSelector(false);
                                         }}
                                         className="bg-red-600 hover:bg-red-700"
@@ -685,9 +783,21 @@ const MicroMacroManager = () => {
                   </div>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <Button onClick={createJob} disabled={!newJobTitle.trim()}>
-                    <Save className="w-4 h-4 mr-2" />
-                    Create Job
+                  <Button
+                    onClick={createJob}
+                    disabled={!newJobTitle.trim() || isCreatingJob}
+                  >
+                    {isCreatingJob ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Creating...
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4 mr-2" />
+                        Create Job
+                      </>
+                    )}
                   </Button>
                   <Button
                     variant="outline"
@@ -805,7 +915,7 @@ const MicroMacroManager = () => {
                     onChange={(e) =>
                       setNewTask({
                         ...newTask,
-                        priority: e.target.value as Task["priority"],
+                        priority: e.target.value as UITask["priority"],
                       })
                     }
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -819,7 +929,7 @@ const MicroMacroManager = () => {
                     onChange={(e) =>
                       setNewTask({
                         ...newTask,
-                        status: e.target.value as Task["status"],
+                        status: e.target.value as UITask["status"],
                       })
                     }
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -952,7 +1062,7 @@ const MicroMacroManager = () => {
                                     setEditingTask({
                                       ...editingTask,
                                       priority: e.target
-                                        .value as Task["priority"],
+                                        .value as UITask["priority"],
                                     })
                                   }
                                   className="flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs ring-offset-background file:border-0 file:bg-transparent file:text-xs file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -968,7 +1078,8 @@ const MicroMacroManager = () => {
                                   onChange={(e) =>
                                     setEditingTask({
                                       ...editingTask,
-                                      status: e.target.value as Task["status"],
+                                      status: e.target
+                                        .value as UITask["status"],
                                     })
                                   }
                                   className="flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs ring-offset-background file:border-0 file:bg-transparent file:text-xs file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"

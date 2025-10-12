@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { SignInButton, SignUpButton } from "@clerk/nextjs";
-import { Button } from "@/components/ui/button";
+import AuthButtons from "@/components/AuthButtons";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -10,7 +9,6 @@ import {
   Users,
   Calendar,
   Target,
-  ArrowRight,
   CheckCircle,
   Clock,
   AlertTriangle,
@@ -285,19 +283,7 @@ const LandingPage = () => {
             </p>
 
             {/* Auth Buttons */}
-            <div className="flex items-center justify-center space-x-4">
-              <SignInButton mode="modal">
-                <Button size="lg" className="px-8 py-3">
-                  Sign In
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              </SignInButton>
-              <SignUpButton mode="modal">
-                <Button variant="outline" size="lg" className="px-8 py-3">
-                  Sign Up
-                </Button>
-              </SignUpButton>
-            </div>
+            <AuthButtons size="lg" />
           </div>
 
           {/* Feature Highlights */}
@@ -477,18 +463,7 @@ const LandingPage = () => {
                     management, team collaboration tools, and comprehensive
                     analytics.
                   </p>
-                  <div className="flex items-center justify-center space-x-4">
-                    <SignInButton mode="modal">
-                      <Button
-                        size="lg"
-                        variant="secondary"
-                        className="px-8 py-3"
-                      >
-                        Access Dashboard
-                        <ArrowRight className="w-4 h-4 ml-2" />
-                      </Button>
-                    </SignInButton>
-                  </div>
+                  <AuthButtons variant="cta" size="lg" />
                 </CardContent>
               </Card>
             </div>
@@ -507,19 +482,7 @@ const LandingPage = () => {
               manage projects with advanced task management and team
               collaboration features.
             </p>
-            <div className="flex items-center justify-center space-x-4 flex-wrap gap-4">
-              <SignInButton mode="modal">
-                <Button size="lg" className="px-8 py-3">
-                  Sign In to Create Projects
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              </SignInButton>
-              <SignUpButton mode="modal">
-                <Button variant="outline" size="lg" className="px-8 py-3">
-                  Sign Up
-                </Button>
-              </SignUpButton>
-            </div>
+            <AuthButtons size="lg" />
           </div>
         )}
       </div>

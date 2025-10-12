@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Toaster } from "@/components/ui/sonner";
+import ClerkDebug from "@/components/ClerkDebug";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,6 +33,7 @@ export default function RootLayout({
         >
           {children}
           <Toaster />
+          <ClerkDebug />
         </body>
       </html>
     </ClerkProvider>

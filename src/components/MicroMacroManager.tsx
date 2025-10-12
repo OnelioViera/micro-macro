@@ -22,6 +22,7 @@ import {
   Briefcase,
   ChevronDown,
   Loader2,
+  TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -552,9 +553,20 @@ const MicroMacroManager = () => {
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
-        <h1 className="text-3xl font-bold text-gray-800 mb-8">
-          Management Dashboard
-        </h1>
+        <div className="flex items-center justify-between mb-8">
+          <h1 className="text-3xl font-bold text-gray-800">
+            Management Dashboard
+          </h1>
+          <Button
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("showOverallDashboard"))
+            }
+            className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white"
+          >
+            <TrendingUp className="w-4 h-4" />
+            <span>Overall Job Dashboard</span>
+          </Button>
+        </div>
 
         {/* Job Selection/Creation Area */}
         <Card className="mb-8">

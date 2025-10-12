@@ -1,6 +1,6 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import Navigation from "@/components/Navigation";
-import MicroMacroManager from "@/components/MicroMacroManager";
+import DashboardWrapper from "@/components/DashboardWrapper";
 import LandingPage from "@/components/LandingPage";
 
 export default async function Home() {
@@ -23,7 +23,7 @@ export default async function Home() {
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-7xl mx-auto p-6">
         <Navigation userData={userData} />
-        <MicroMacroManager />
+        <DashboardWrapper />
       </div>
     </div>
   );

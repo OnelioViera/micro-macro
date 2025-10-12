@@ -10,9 +10,9 @@ interface AuthButtonsProps {
   size?: "default" | "lg";
 }
 
-const AuthButtons: React.FC<AuthButtonsProps> = ({ 
-  variant = "default", 
-  size = "default" 
+const AuthButtons: React.FC<AuthButtonsProps> = ({
+  variant = "default",
+  size = "default",
 }) => {
   const { isLoaded } = useAuth();
 
@@ -47,16 +47,12 @@ const AuthButtons: React.FC<AuthButtonsProps> = ({
   if (variant === "cta") {
     return (
       <div className="flex items-center justify-center space-x-4">
-        <SignInButton 
+        <SignInButton
           mode="redirect"
-          redirectUrl="/"
-          signUpUrl="/sign-up"
+          forceRedirectUrl="/"
+          signUpForceRedirectUrl="/sign-up"
         >
-          <Button
-            size={size}
-            variant="secondary"
-            className="px-8 py-3"
-          >
+          <Button size={size} variant="secondary" className="px-8 py-3">
             Access Dashboard
             <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
@@ -67,20 +63,20 @@ const AuthButtons: React.FC<AuthButtonsProps> = ({
 
   return (
     <div className="flex items-center justify-center space-x-4">
-      <SignInButton 
+      <SignInButton
         mode="redirect"
-        redirectUrl="/"
-        signUpUrl="/sign-up"
+        forceRedirectUrl="/"
+        signUpForceRedirectUrl="/sign-up"
       >
         <Button size={size} className="px-8 py-3">
           Sign In
           <ArrowRight className="w-4 h-4 ml-2" />
         </Button>
       </SignInButton>
-      <SignUpButton 
+      <SignUpButton
         mode="redirect"
-        redirectUrl="/"
-        signInUrl="/sign-in"
+        forceRedirectUrl="/"
+        signInForceRedirectUrl="/sign-in"
       >
         <Button variant="outline" size={size} className="px-8 py-3">
           Sign Up
